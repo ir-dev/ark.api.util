@@ -1,37 +1,41 @@
 ﻿using System;
-using System.Linq;
+using System.Security.Cryptography;
 
 namespace ark.net.util
 {
     public class ArkHelper
     {
-        static Random r = new Random();
+        /// <summary>Non-cryptographic random number (thread-safe). Do not use for secrets.</summary>
         public static int Random(int max)
         {
-            return r.Next(max);
+            return System.Random.Shared.Next(max);
         }
+        /// <summary>Non-cryptographic random number (thread-safe). Do not use for secrets.</summary>
         public static int Random(int min, int max)
         {
-            return r.Next(min, max);
+            return System.Random.Shared.Next(min, max);
         }
-        static Random random = new Random();
+        /// <summary>
+        /// Random letters from a cryptographically secure generator, safe for tokens, OTPs and temporary passwords.
+        /// </summary>
         public static string RandomString(int length, bool only_alphabets = false)
         {
             const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
             const string alph_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-            if (!only_alphabets)
-                return new string(Enumerable.Repeat(chars, length)
-                    .Select(s => s[random.Next(s.Length)]).ToArray());
-
-            return new string(Enumerable.Repeat(alph_chars, length)
-                    .Select(s => s[random.Next(s.Length)]).ToArray());
+            return RandomNumberGenerator.GetString(only_alphabets ? alph_chars : chars, length);
         }
+        /// <summary>Random digits from a cryptographically secure generator (for numeric OTPs).</summary>
+        public static string RandomDigits(int length)
+        {
+            return RandomNumberGenerator.GetString("0123456789", length);
+        }
+        /// <summary>Random date between 1 Jan <paramref name="minYear"/> and 31 Dec of the year before <paramref name="maxYear"/>.</summary>
         public static DateTime GetRandomDate(int minYear = 1900, int maxYear = 2099)
         {
-            var year = random.Next(minYear, maxYear);
-            var month = random.Next(1, 12);
+            var year = System.Random.Shared.Next(minYear, maxYear);
+            var month = System.Random.Shared.Next(1, 13);
             var noOfDaysInMonth = DateTime.DaysInMonth(year, month);
-            var day = random.Next(1, noOfDaysInMonth);
+            var day = System.Random.Shared.Next(1, noOfDaysInMonth + 1);
 
             return new DateTime(year, month, day);
         }

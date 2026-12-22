@@ -334,3 +334,82 @@ ASALocalRun/
 .localhistory/
 /_site
 Ark.Api.util/.DS_Store
+
+# Uploaded files (ArkUpload default folder and the pre-1.1 location)
+**/App_Data/Upload/
+**/wwwroot/Upload/
+
+# ---------------------------------------------------------------------------
+# Public repository: keep secrets, personal settings and local test data out
+# ---------------------------------------------------------------------------
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+secrets.json
+*.secrets.json
+credentials*.json
+client_secret*.json
+service-account*.json
+
+# Keys, certificates and keystores
+*.pem
+*.key
+*.p12
+*.p8
+*.jks
+*.keystore
+*.snk
+*.ppk
+id_rsa*
+id_ed25519*
+
+# App settings: only the clean appsettings.json and appsettings.Development.json are shared.
+# Real values belong in user secrets (dotnet user-secrets) or environment variables.
+appsettings.*.json
+!appsettings.Development.json
+*.local.json
+*.local.config
+connectionstrings*.json
+connectionstrings*.config
+
+# Package feed credentials
+nuget.config
+NuGet.Config
+.npmrc
+
+# Personal editor settings
+.vscode/
+
+# Local test data, scratch files and results (the unit tests themselves are shared)
+*.local.cs
+*.runsettings
+*.trx
+*.http
+*.rest
+coverage/
+coverage*.xml
+coverage*.json
+TestData.local/
+scratch/
+
+# Local databases, dumps and backups
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bak
+*.dump
+
+# Whole App_Data folder: runtime data, never source
+**/App_Data/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Reports downloaded from ARK Repo Tracer
+ark-fix-plan-*.md

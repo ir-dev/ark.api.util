@@ -8,6 +8,17 @@ namespace ark.net.util
     public class EmailUtil
     {
         string _email; string _pw; string _from; string _display; string _subject; string _smtp; int _port;
+
+        /// <summary>
+        /// TLS mode for the SMTP connection. Defaults to <see cref="SecureSocketOptions.SslOnConnect"/> on port 465
+        /// and <see cref="SecureSocketOptions.StartTls"/> otherwise, so the connection fails instead of sending
+        /// credentials in clear text when TLS is unavailable or stripped.
+        /// </summary>
+        public SecureSocketOptions SocketOptions { get; set; }
+
+        /// <example>
+        /// new EmailUtil("sender@example.com", password, "noreply@example.com", "My App", "Subject", "smtp.example.com", 587)
+        /// </example>
         public EmailUtil(string email, string pw, string from, string display, string subject, string smtp, int port)
         {
             _email = email;
@@ -17,6 +28,7 @@ namespace ark.net.util
             _subject = subject;
             _smtp = smtp;
             _port = port;
+            SocketOptions = port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
         }
         public void SendEmail(string to, string htmlString)
         {
@@ -30,6 +42,11 @@ namespace ark.net.util
         {
             SendEmail(new string[] { to }, new string[] { }, new string[] { }, htmlString, subject, display);
         }
+        /// <summary>
+        /// Sends an HTML email.
+        /// <paramref name="htmlString"/> is sent as-is: HTML-encode any user-supplied values placed in it.
+        /// Invalid "to" addresses throw; invalid "cc"/"bcc" addresses are skipped.
+        /// </summary>
         public void SendEmail(string[] to, string[] cc, string[] bcc, string htmlString, string subject, string display)
         {
             var email = new MimeMessage();
@@ -41,27 +58,26 @@ namespace ark.net.util
             });
             (cc ?? new string[] { }).Where(t => !string.IsNullOrEmpty(t)).Select(t => t.Trim()).ToList().ForEach(t =>
             {
-                try { var tt = MailboxAddress.Parse(t); email.Cc.Add(tt); } catch { }
+                if (MailboxAddress.TryParse(t, out var tt)) email.Cc.Add(tt);
             });
             (bcc ?? new string[] { }).Where(t => !string.IsNullOrEmpty(t)).Select(t => t.Trim()).ToList().ForEach(t =>
             {
-                try { var tt = MailboxAddress.Parse(t); email.Bcc.Add(tt); } catch { }
+                if (MailboxAddress.TryParse(t, out var tt)) email.Bcc.Add(tt);
             });
             email.Subject = subject;
             var builder = new BodyBuilder();
             builder.HtmlBody = htmlString;
             email.Body = builder.ToMessageBody();
             using var smtp = new SmtpClient();
-            smtp.Connect(_smtp, _port, SecureSocketOptions.Auto);
+            smtp.Connect(_smtp, _port, SocketOptions);
             smtp.Authenticate(_email, _pw);
             smtp.Send(email);
             smtp.Disconnect(true);
-            //EmailUtil u = new EmailUtil("sticky.notes@immanuel.co", "<pw>", "sticky.notes.alias@immanuel.co", "Sticky-Notes (ARK)", "Stick Notes: OTP", "mail.immanuel.co", 2525)
         }
         /// <summary>
         /// Simple Method validates the email format
         /// </summary>
-        /// <param name="email">ex: raj@immanuel.co, invalid_email </param>
+        /// <param name="email">ex: user@example.com, invalid_email </param>
         /// <returns>returns true/false</returns>
         public static bool IsValidFormat(string email)
         {
@@ -70,7 +86,7 @@ namespace ark.net.util
                 var tt = new System.Net.Mail.MailAddress(email);
                 return tt.Address == email;
             }
-            catch (System.Exception exx)
+            catch (System.Exception)
             {
                 return false;
             }

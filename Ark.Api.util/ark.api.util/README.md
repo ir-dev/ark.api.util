@@ -1,4 +1,4 @@
-﻿#ARK RAPID - Utility Libraries
+﻿# ARK RAPID - Utility Libraries
 ---
 
 # 🔧 ARK-RAPID Utility Library
@@ -56,8 +56,8 @@ Console.WriteLine(DateUtil.CurrentYearStamp());       // "2025"
 Console.WriteLine(DateUtil.CurrentMonthStamp());      // "2025_09"
 Console.WriteLine(DateUtil.CurrentDateStamp());       // "2025_09_22"
 
-// Full timestamp with millisecond precision
-Console.WriteLine(DateUtil.CurrentTimeStamp());       // "2025_09_22_14_35_12_123456"
+// Full timestamp (milliseconds, padded to 6 digits)
+Console.WriteLine(DateUtil.CurrentTimeStamp());       // "2025_09_22_14_35_12_000123"
 
 // Epoch conversions
 double epoch = DateUtil.CurrentEpochTime();
@@ -90,7 +90,7 @@ string binPath = FileUtil.Save(@"C:\Data\file.bin", data);
 
 // Sanitize filenames
 string dirty = "inv@lid:fi*le?.txt";
-Console.WriteLine(FileUtil.SanitizeFileName(dirty));  // "inv_lid_fi_le_.txt"
+Console.WriteLine(FileUtil.SanitizeFileName(dirty));  // "inv_lid_fi_le__txt" (dots and @ are replaced too)
 
 // Append to filename
 string newFile = FileUtil.AppendToFileName(@"C:\Data\report.csv", "2025");
@@ -106,13 +106,66 @@ byte[] csv = FileUtil.ExportToCsv(records);
 File.WriteAllBytes(@"C:\Exports\data.csv", csv);
 ```
 
+CSV export escapes cells that start with `=`, `+`, `-` or `@`, so spreadsheet apps do not run them as formulas.
+
+---
+
+### 4. **File Upload (ASP.NET Core)**
+
+The upload endpoint is opt-in. It requires an authenticated user and an antiforgery token.
+
+```csharp
+// Program.cs
+builder.Services.AddArkUpload(builder.Environment, cfg =>
+{
+    cfg.MaxFileSizeBytes = 5 * 1024 * 1024;   // default 10 MB
+    cfg.AllowedExtensions.Add(".pdf");         // default: .jpg .jpeg .png .gif .webp .bmp
+});
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+app.MapArkUpload("api/upload");               // or MapArkUpload("api/upload", "UploadPolicy")
+```
+
+* Files are stored in `App_Data/Upload/<date>/` under a random name. The client's file name is never used as a path.
+* Script, markup and executable types (`.html`, `.svg`, `.js`, `.exe`, `.aspx` …) are always refused.
+* Image and PDF contents are checked against their extension.
+* To store files yourself, call `ArkUpload.Save(files, config)`.
+
+> **Upgrading from 1.0.x:** `UtilController` was removed and `app.UseArkUpload()` is no longer needed. The default folder moved from `wwwroot/Upload` to `App_Data/Upload`.
+
+---
+
+### 5. **Passwords**
+
+```csharp
+string hash = PwdUtil.Hash(password);                 // PBKDF2-SHA256, 600,000 iterations
+bool ok = PwdUtil.Verify(password, hash);              // constant-time; false for malformed hashes
+if (ok && PwdUtil.NeedsRehash(hash))
+    hash = PwdUtil.Hash(password);                     // upgrade hashes created by 1.0.x
+
+var (valid, errors) = PwdUtil.ValidatePolicy(password);
+```
+
+Hashes created by 1.0.x still verify. Store the new hash when `NeedsRehash` returns true.
+
+---
+
+### 6. **HTTP and Email**
+
+* `HttpUtil` sends the `Authorization` value with that request only. Every call times out after `HttpUtil.RequestTimeout` (default 30 seconds).
+* `EmailUtil` requires TLS: `SslOnConnect` on port 465, `StartTls` on other ports. Override with `SocketOptions` if you must.
+* `ArkHelper.RandomString` and `ArkHelper.RandomDigits` use a cryptographically secure generator.
+
 ---
 
 ## 📘 Intuitive Understanding for Developers
 
 * **ExtnUtil** → Think of it as shorthand for common `null/empty` checks.
 * **DateUtil** → Like a "timestamp Swiss Army knife" — year, month, day, epoch, timezone conversions.
-* **FileUtil** → Makes file handling **bulletproof** — no overwrites, no missing directories, always clean filenames.
+* **FileUtil** → No overwrites and no missing directories. Paths are used as given, so pass only trusted paths.
 
 ---
 
@@ -127,7 +180,3 @@ File.WriteAllBytes(@"C:\Exports\data.csv", csv);
 ## 📄 License
 
 MIT License. Free to use in personal and commercial projects.
-
----
-
-Do you want me to also add **badges** (NuGet version, downloads, build status) at the top for a more professional touch?

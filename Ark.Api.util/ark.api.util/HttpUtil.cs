@@ -1,36 +1,56 @@
-﻿using Microsoft.Extensions.FileSystemGlobbing.Internal;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ark.net.util
 {
+    /// <summary>
+    /// Simple HTTP helpers over one shared, thread-safe HttpClient.
+    /// Authorization headers are set per request and never stored on the shared client.
+    /// URLs are used as given: callers must not pass user-controlled URLs without validating the destination (SSRF).
+    /// </summary>
     public class HttpUtil
     {
-        static readonly HttpClient client = new HttpClient();
+        static readonly HttpClient client = new HttpClient(new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        })
+        {
+            // Timeouts are applied per request through RequestTimeout.
+            Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = 50L * 1024 * 1024
+        };
+
+        /// <summary>Timeout for each call, including reading the response. Default 30 seconds.</summary>
+        public static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
         public static async Task Get(string url)
         {
-            using HttpResponseMessage response = await client.GetAsync(url);
+            using var cts = new CancellationTokenSource(RequestTimeout);
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Get, url, null, null, cts.Token);
             response.EnsureSuccessStatusCode();
-            string responseBody = await response.Content.ReadAsStringAsync();
+            await response.Content.ReadAsStringAsync(cts.Token);
         }
-        public static async Task<T> Get<T>(string url)
+        public static async Task<T?> Get<T>(string url)
         {
-            using HttpResponseMessage response = await client.GetAsync(url);
+            return await Get<T>(url, null);
+        }
+        /// <summary>Http Get with an optional Authorization header value (for example "Bearer &lt;token&gt;").</summary>
+        public static async Task<T?> Get<T>(string url, string? token)
+        {
+            using var cts = new CancellationTokenSource(RequestTimeout);
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Get, url, null, token, cts.Token);
             response.EnsureSuccessStatusCode();
-            string responseBody = await response.Content.ReadAsStringAsync();
+            string responseBody = await response.Content.ReadAsStringAsync(cts.Token);
             return JsonSerializer.Deserialize<T>(responseBody);
         }
-        public static async Task<Tout> Post<Tin, Tout>(string url, Tin tin)
+        public static async Task<Tout?> Post<Tin, Tout>(string url, Tin tin)
         {
-            using HttpResponseMessage response = await client.PostAsJsonAsync<Tin>(url, tin);
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<Tout>();
+            return await Post<Tin, Tout>(url, null, tin);
         }
         /// <summary>
         /// Http Post
@@ -38,26 +58,31 @@ namespace ark.net.util
         /// <typeparam name="Tin"></typeparam>
         /// <typeparam name="Tout"></typeparam>
         /// <param name="url">url</param>
-        /// <param name="token">bearer token</param>
+        /// <param name="token">Authorization header value, sent with this request only (for example "Bearer &lt;token&gt;")</param>
         /// <param name="tin">input object</param>
         /// <returns></returns>
-        public static async Task<Tout> Post<Tin, Tout>(string url, string token, Tin tin)
+        public static async Task<Tout?> Post<Tin, Tout>(string url, string? token, Tin tin)
         {
-            if (!string.IsNullOrEmpty(token))
-            {
-                if (client.DefaultRequestHeaders.Contains("Authorization")) client.DefaultRequestHeaders.Remove("Authorization");
-                client.DefaultRequestHeaders.Add("Authorization", token);
-            }
-            using HttpResponseMessage response = await client.PostAsJsonAsync<Tin>(url, tin);
+            using var cts = new CancellationTokenSource(RequestTimeout);
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Post, url, JsonContent.Create(tin), token, cts.Token);
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<Tout>();
+            return await response.Content.ReadFromJsonAsync<Tout>(cts.Token);
         }
         public static async Task<string> PostForm(string url, Dictionary<string, string> to_post)
         {
-            using HttpResponseMessage response = await client.PostAsync(url, new FormUrlEncodedContent(to_post));           
-            var resp = await response.Content.ReadAsStringAsync();
+            using var cts = new CancellationTokenSource(RequestTimeout);
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Post, url, new FormUrlEncodedContent(to_post), null, cts.Token);
+            var resp = await response.Content.ReadAsStringAsync(cts.Token);
             response.EnsureSuccessStatusCode();
             return resp;
+        }
+
+        private static async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, HttpContent? content, string? authorization, CancellationToken ct)
+        {
+            using var request = new HttpRequestMessage(method, url) { Content = content };
+            if (!string.IsNullOrEmpty(authorization))
+                request.Headers.TryAddWithoutValidation("Authorization", authorization);
+            return await client.SendAsync(request, ct);
         }
     }
 }
