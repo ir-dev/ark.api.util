@@ -48,16 +48,20 @@ namespace ark.net.util
             for (int attempt = 0; attempt < MaxSequence; attempt++)
             {
                 var candidate = CreateFileSequence(path);
+                FileStream fs;
                 try
                 {
-                    using var fs = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    write(fs);
-                    return candidate;
+                    fs = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 }
                 catch (IOException) when (File.Exists(candidate))
                 {
                     // Another writer created this name between the check and the create: try the next one.
+                    continue;
                 }
+                // Outside the try: a failed write (for example a full disk) must surface, not be retried under a new name.
+                using (fs)
+                    write(fs);
+                return candidate;
             }
             throw new IOException($"Could not find a free file name for '{path}' after {MaxSequence} attempts.");
         }

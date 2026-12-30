@@ -10,14 +10,16 @@ namespace ark.net.util
 {
     /// <summary>
     /// Simple HTTP helpers over one shared, thread-safe HttpClient.
-    /// Authorization headers are set per request and never stored on the shared client.
+    /// Authorization headers are set per request and never stored on the shared client. Cookies are not kept between calls.
     /// URLs are used as given: callers must not pass user-controlled URLs without validating the destination (SSRF).
     /// </summary>
     public class HttpUtil
     {
         static readonly HttpClient client = new HttpClient(new SocketsHttpHandler
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            // The client is shared by all callers: a cookie jar would send one user's session with another user's request.
+            UseCookies = false
         })
         {
             // Timeouts are applied per request through RequestTimeout.
@@ -46,7 +48,8 @@ namespace ark.net.util
             using HttpResponseMessage response = await SendAsync(HttpMethod.Get, url, null, token, cts.Token);
             response.EnsureSuccessStatusCode();
             string responseBody = await response.Content.ReadAsStringAsync(cts.Token);
-            return JsonSerializer.Deserialize<T>(responseBody);
+            // Web options, like ReadFromJsonAsync in Post: JSON names match whatever their case.
+            return JsonSerializer.Deserialize<T>(responseBody, JsonSerializerOptions.Web);
         }
         public static async Task<Tout?> Post<Tin, Tout>(string url, Tin tin)
         {
@@ -79,6 +82,10 @@ namespace ark.net.util
 
         private static async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, HttpContent? content, string? authorization, CancellationToken ct)
         {
+            // TryAddWithoutValidation does not stop line breaks, which would let a token add headers of its own.
+            if (authorization != null && authorization.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0)
+                throw new ArgumentException("The Authorization value must not contain line breaks or null characters.", nameof(authorization));
+
             using var request = new HttpRequestMessage(method, url) { Content = content };
             if (!string.IsNullOrEmpty(authorization))
                 request.Headers.TryAddWithoutValidation("Authorization", authorization);

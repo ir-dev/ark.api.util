@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
     <!-- Lets the tests run on a newer installed runtime when .NET 9 is not present. -->
     <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -10,7 +10,7 @@ namespace Ark.Api.util.Tests;
 public sealed class HttpUtilTests : IDisposable
 {
     private readonly HttpListener _listener = new();
-    private readonly ConcurrentQueue<(string Path, string? Auth)> _seen = new();
+    private readonly ConcurrentQueue<(string Path, string? Auth, string? Cookie, string? Injected)> _seen = new();
     private readonly string _baseUrl;
 
     public HttpUtilTests()
@@ -25,7 +25,10 @@ public sealed class HttpUtilTests : IDisposable
             {
                 HttpListenerContext ctx;
                 try { ctx = await _listener.GetContextAsync(); } catch { return; }
-                _seen.Enqueue((ctx.Request.Url!.AbsolutePath, ctx.Request.Headers["Authorization"]));
+                _seen.Enqueue((ctx.Request.Url!.AbsolutePath, ctx.Request.Headers["Authorization"],
+                    ctx.Request.Headers["Cookie"], ctx.Request.Headers["X-Injected"]));
+                if (ctx.Request.Url.AbsolutePath == "/login")
+                    ctx.Response.Headers["Set-Cookie"] = "session=user-a; Path=/";
                 var body = Encoding.UTF8.GetBytes("{\"ok\":true}");
                 ctx.Response.ContentType = "application/json";
                 ctx.Response.OutputStream.Write(body);
@@ -46,6 +49,16 @@ public sealed class HttpUtilTests : IDisposable
     }
 
     private sealed record Reply(bool ok);
+    private sealed record PascalCaseReply(bool Ok);
+
+    [Fact]
+    public async Task Json_names_match_whatever_their_case()
+    {
+        // The listener answers {"ok":true}.
+        Assert.True((await HttpUtil.Post<object, PascalCaseReply>(_baseUrl + "post", new { a = 1 }))!.Ok);
+        Assert.True((await HttpUtil.Get<PascalCaseReply>(_baseUrl + "get"))!.Ok);
+        Assert.True((await HttpUtil.Get<Reply>(_baseUrl + "get"))!.ok);
+    }
 
     [Fact]
     public async Task Token_is_sent_only_with_its_own_request()
@@ -60,6 +73,28 @@ public sealed class HttpUtilTests : IDisposable
         Assert.Null(byPath["/no-token"]);
         Assert.Null(byPath["/get"]);
         Assert.Null(byPath["/form"]);
+    }
+
+    [Fact]
+    public async Task Cookies_from_one_call_are_not_sent_with_the_next()
+    {
+        await HttpUtil.Get<Reply>(_baseUrl + "login", "Bearer user-a");
+        await HttpUtil.Get<Reply>(_baseUrl + "me", "Bearer user-b");
+
+        Assert.Null(_seen.Single(s => s.Path == "/me").Cookie);
+    }
+
+    [Theory]
+    [InlineData("Bearer x\r\nX-Injected: 1")]
+    [InlineData("Bearer x\nX-Injected: 1")]
+    [InlineData("Bearer x\rX-Injected: 1")]
+    [InlineData("Bearer x\0")]
+    public async Task Token_with_a_line_break_is_refused_and_nothing_is_sent(string token)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => HttpUtil.Get<Reply>(_baseUrl + "get", token));
+        await Assert.ThrowsAsync<ArgumentException>(() => HttpUtil.Post<object, Reply>(_baseUrl + "post", token, new { a = 1 }));
+
+        Assert.Empty(_seen);
     }
 
     [Fact]

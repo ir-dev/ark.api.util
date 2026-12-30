@@ -1,17 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net9.0</TargetFramework>
+		<TargetFrameworks>net9.0;net10.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<Version>1.1.0</Version>
-		<Description>
-			Immanuel's c# utilities
-			- enhance http utils
-		</Description>
+		<Title>ARK-RAPID Utility Library</Title>
+		<Description>Safe-by-default helpers for .NET: file saves that never overwrite, validated ASP.NET Core uploads, PBKDF2 password hashing, HTTP calls with timeouts, email over TLS, date stamps, epoch conversion and CSV export.</Description>
+		<Authors>Immanuel R</Authors>
+		<PackageTags>utilities;helpers;extensions;aspnetcore;file-upload;password-hashing;pbkdf2;httpclient;email;smtp;csv;datetime;epoch;ark-rapid</PackageTags>
+		<PackageLicenseExpression>MIT</PackageLicenseExpression>
+		<PackageProjectUrl>https://github.com/ir-dev/ark.api.util</PackageProjectUrl>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<IsPackable>true</IsPackable>
-		<Title>Immanuel's c# utility lib is now public :)</Title>
-		<PackageTags>ark-c#-utility; ark-c#-helper;</PackageTags>
+		<!-- Lets people step into the library's source while debugging. -->
+		<PublishRepositoryUrl>true</PublishRepositoryUrl>
+		<IncludeSymbols>true</IncludeSymbols>
+		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
 		<PackageReleaseNotes>
 			1.1.0 security release:
 			- Upload endpoint is no longer auto-registered; map it with endpoints.MapArkUpload() (requires auth and antiforgery).
@@ -20,6 +24,10 @@
 			- HttpUtil sends Authorization per request; adds a 30 s timeout.
 			- Password hashes use 600,000 PBKDF2 iterations and constant-time comparison; old hashes still verify (see NeedsRehash).
 			- SMTP requires TLS; RandomString uses a secure generator; CSV export escapes formulas.
+			- HttpUtil no longer keeps cookies between calls, and refuses Authorization values that contain line breaks.
+			- FileUtil.Save reports a failed write instead of retrying it under new names.
+			- HttpUtil.Get matches JSON names whatever their case, as Post already did.
+			- Added a .NET 10 build next to .NET 9.
 		</PackageReleaseNotes>
 		<RepositoryUrl>https://github.com/ir-dev/ark.api.util</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
@@ -43,8 +51,8 @@
 	  <PackageReference Include="CsvHelper" Version="33.1.0" />
 	  <PackageReference Include="MailKit" Version="4.18.2" />
 	  <PackageReference Include="MimeKit" Version="4.18.2" />
-	  <!-- Pinned above the transitive 10.0.13 from MimeKit: CVE-2026-128145 / GHSA-jhxf-6qff-p2jg -->
-	  <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+	  <!-- Pinned above the transitive 10.0.13 from MimeKit: CVE-2026-128145 / GHSA-jhxf-6qff-p2jg. Not used on .NET 10. -->
+	  <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net9.0'" />
 	</ItemGroup>
 
 </Project>

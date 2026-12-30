@@ -1,5 +1,6 @@
 using ark.net.util;
 using MailKit.Security;
+using System.Reflection;
 using System.Text;
 
 namespace Ark.Api.util.Tests;
@@ -22,6 +23,24 @@ public sealed class UtilTests : IDisposable
         Assert.Equal(Path.Combine(_dir, "log_1.txt"), FileUtil.Save(path, "two"));
         Assert.Equal(Path.Combine(_dir, "log_2.txt"), FileUtil.Save(path, Encoding.UTF8.GetBytes("three")));
         Assert.Equal("one", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FileUtil_Save_does_not_retry_a_failed_write()
+    {
+        // A full disk cannot be produced here, so the private writer is called with a write that fails.
+        var saveNew = typeof(FileUtil).GetMethod("SaveNew", BindingFlags.NonPublic | BindingFlags.Static)!;
+        int attempts = 0;
+        Action<FileStream> write = _ =>
+        {
+            if (++attempts > 3) throw new InvalidOperationException("The write was retried.");
+            throw new IOException("Disk full.");
+        };
+
+        var ex = Assert.Throws<TargetInvocationException>(() => saveNew.Invoke(null, new object[] { Path.Combine(_dir, "log.txt"), write }));
+
+        Assert.IsType<IOException>(ex.InnerException);
+        Assert.Equal(1, attempts);
     }
 
     [Fact]
