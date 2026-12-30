@@ -49,7 +49,7 @@
 
 	<ItemGroup>
 	  <PackageReference Include="CsvHelper" Version="33.1.0" />
-	  <PackageReference Include="MailKit" Version="4.18.2" />
+	  <PackageReference Include="MailKit" Version="5.2.1" />
 	  <PackageReference Include="MimeKit" Version="4.18.2" />
 	  <!-- Pinned above the transitive 10.0.13 from MimeKit: CVE-2026-128145 / GHSA-jhxf-6qff-p2jg. Not used on .NET 10. -->
 	  <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net9.0'" />
