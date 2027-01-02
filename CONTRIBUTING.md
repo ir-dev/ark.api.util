@@ -27,16 +27,24 @@ Every pull request is built and tested on Linux and Windows, for .NET 9 and .NET
 For maintainers. The [Publish to NuGet](.github/workflows/publish.yml) workflow does the work.
 
 1. Set `<Version>` and `<PackageReleaseNotes>` in `Ark.Api.util/ark.api.util/ark.net.util.csproj` and merge to `main`.
-2. Tag that commit with the same version and push the tag:
+2. Publish that commit in one of two ways:
 
-   ```powershell
-   git tag v1.1.0
-   git push origin v1.1.0
-   ```
+   - Tag it with the same version and push the tag:
+
+     ```powershell
+     git tag v1.1.0
+     git push origin v1.1.0
+     ```
+
+   - Or open **Actions > Publish to NuGet > Run workflow**, keep the branch on `main` and tick **Publish to nuget.org**.
+     The workflow creates the tag for you.
 
 The workflow tests and packs the library, publishes it to nuget.org and creates the GitHub release with the notes from
-the project file. It stops before publishing if the tag and `<Version>` differ. To rehearse, start the workflow by hand
-from the Actions tab: it builds the package but does not publish it.
+the project file. It stops before publishing if the tag and `<Version>` differ, or if that version was already released
+from another commit.
+
+To rehearse, run it by hand without ticking the box. It builds the package but does not publish it, so the
+"Push to nuget.org" and "Create the GitHub release" jobs show as skipped.
 
 ### One-time setup
 
@@ -54,3 +62,5 @@ no API key to store or renew.
 
 2. In the GitHub repository, add an Actions secret named `NUGET_USER` with the nuget.org profile name that owns the
    policy (not the email address).
+3. In **Settings > Environments**, create an environment named `nuget`. To control who can publish, limit it to the
+   branch `main` and tags matching `v*`, or add yourself as a required reviewer.

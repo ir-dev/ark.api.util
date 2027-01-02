@@ -1,12 +1,18 @@
 name: Publish to NuGet
 
 # Pushing a tag such as v1.1.0 tests, packs and publishes that version, then creates its GitHub release.
-# A manual run is a rehearsal: it stops after packing and leaves the package as a downloadable artifact.
+# A manual run does the same from main when "Publish to nuget.org" is ticked. Otherwise it is a rehearsal: it stops
+# after packing, leaves the package as a downloadable artifact, and shows the last two jobs as skipped.
 # One-time setup is described in CONTRIBUTING.md.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to nuget.org (leave unticked to rehearse)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -41,13 +47,30 @@ jobs:
             9.0.x
             10.0.x
 
-      - name: Check that the tag matches the project version
+      - name: Check that this version can be published
         id: version
+        env:
+          PUBLISH: ${{ inputs.publish }} # empty when a tag is pushed
         run: |
+          fail() { echo "::error file=$PROJECT::$1"; exit 1; }
           version=$(dotnet msbuild "$PROJECT" -getProperty:Version)
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error file=$PROJECT::Tag $GITHUB_REF_NAME does not match <Version>$version</Version>. Update the project file, then tag again."
-            exit 1
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              fail "Tag $GITHUB_REF_NAME does not match <Version>$version</Version>. Update the project file, then tag again."
+            fi
+          elif [[ "$PUBLISH" == "true" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+              fail "A manual run publishes from main only, not from $GITHUB_REF_NAME."
+            fi
+            # For an annotated tag the last line (^{}) is the commit it points to.
+            tags=$(git ls-remote origin "refs/tags/v$version" "refs/tags/v$version^{}")
+            tagged=$(tail -n 1 <<< "$tags" | cut -f 1)
+            if [[ -n "$tagged" && "$tagged" != "$GITHUB_SHA" ]]; then
+              fail "v$version is already released from another commit. Raise <Version> in the project file, then publish."
+            fi
+          else
+            echo "::notice title=Rehearsal::v$version is packed but not published. Tick 'Publish to nuget.org' or push the tag v$version to publish it."
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -70,7 +93,7 @@ jobs:
   publish:
     name: Push to nuget.org
     needs: pack
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -98,7 +121,7 @@ jobs:
 
   release:
     name: Create the GitHub release
-    needs: publish
+    needs: [pack, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -110,13 +133,15 @@ jobs:
           path: artifacts
 
       # If the release was drafted by hand, keep its text and only attach the packages.
+      # After a manual run the tag does not exist yet: --target creates it. That does not start this workflow again.
       - name: Create or complete the release
         run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" artifacts/*.*nupkg --clobber
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/*.*nupkg --clobber
           else
-            gh release create "$GITHUB_REF_NAME" artifacts/*.*nupkg --verify-tag --title "$GITHUB_REF_NAME" --notes-file artifacts/release-notes.md
+            gh release create "$TAG" artifacts/*.*nupkg --target "$GITHUB_SHA" --title "$TAG" --notes-file artifacts/release-notes.md
           fi
         env:
+          TAG: v${{ needs.pack.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
