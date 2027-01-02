@@ -3,6 +3,7 @@
 	<PropertyGroup>
 		<TargetFrameworks>net9.0;net10.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
+		<!-- For local builds. A release takes its number from the last tag (see CONTRIBUTING.md), or from here if this is higher. -->
 		<Version>1.1.0</Version>
 		<Title>ARK-RAPID Utility Library</Title>
 		<Description>Safe-by-default helpers for .NET: file saves that never overwrite, validated ASP.NET Core uploads, PBKDF2 password hashing, HTTP calls with timeouts, email over TLS, date stamps, epoch conversion and CSV export.</Description>

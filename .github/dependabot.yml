@@ -8,6 +8,19 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # Major versions that need work here first. Minor, patch and security updates still get a pull request.
+    ignore:
+      # 34 writes only types marked [CsvRecord], so FileUtil.ExportToCsv would fail for callers' own types.
+      - dependency-name: CsvHelper
+        update-types: ["version-update:semver-major"]
+      # 5 changes the send call that EmailUtil uses, and both packages have to move together.
+      - dependency-name: MailKit
+        update-types: ["version-update:semver-major"]
+      - dependency-name: MimeKit
+        update-types: ["version-update:semver-major"]
+      # 11 does not support .NET 9, the only target that uses this package.
+      - dependency-name: Microsoft.Bcl.Cryptography
+        update-types: ["version-update:semver-major"]
 
   # Keeps the pinned action versions in .github/workflows current.
   - package-ecosystem: github-actions

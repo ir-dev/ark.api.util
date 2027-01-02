@@ -26,25 +26,29 @@ Every pull request is built and tested on Linux and Windows, for .NET 9 and .NET
 
 For maintainers. The [Publish to NuGet](.github/workflows/publish.yml) workflow does the work.
 
-1. Set `<Version>` and `<PackageReleaseNotes>` in `Ark.Api.util/ark.api.util/ark.net.util.csproj` and merge to `main`.
-2. Publish that commit in one of two ways:
+1. Optional: describe the changes at the top of `<PackageReleaseNotes>` in
+   `Ark.Api.util/ark.api.util/ark.net.util.csproj`, under a line that says `Next release:`. The workflow puts the version
+   number there.
+2. Merge to `main`, then open **Actions > Publish to NuGet > Run workflow** and keep the branch on `main`.
+3. Choose which part of the last release's number to raise, and run it:
 
-   - Tag it with the same version and push the tag:
+   | bump | After 1.1.0 |
+   |---|---|
+   | patch | 1.1.1 |
+   | minor | 1.2.0 |
+   | major | 2.0.0 |
 
-     ```powershell
-     git tag v1.1.0
-     git push origin v1.1.0
-     ```
+   To release some other number, type it under **version**. To rehearse, tick **Dry run**: it builds, tests and packs, but
+   publishes nothing, so the last two jobs show as skipped.
 
-   - Or open **Actions > Publish to NuGet > Run workflow**, keep the branch on `main` and tick **Publish to nuget.org**.
-     The workflow creates the tag for you.
+The workflow publishes the package to nuget.org, then creates the tag and the GitHub release. It stops before publishing
+if the commit is already released or the version is already taken.
 
-The workflow tests and packs the library, publishes it to nuget.org and creates the GitHub release with the notes from
-the project file. It stops before publishing if the tag and `<Version>` differ, or if that version was already released
-from another commit.
+It commits nothing, so the tags are the record of what was released, and `<Version>` in the project file can stay as it
+is. A `<Version>` higher than the automatic number is released as it stands. If you wrote notes under `Next release:`,
+change that line to the released version before you write the next ones.
 
-To rehearse, run it by hand without ticking the box. It builds the package but does not publish it, so the
-"Push to nuget.org" and "Create the GitHub release" jobs show as skipped.
+Pushing a tag such as `v1.2.0` also works, and releases exactly that version.
 
 ### One-time setup
 

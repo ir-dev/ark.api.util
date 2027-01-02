@@ -1,16 +1,25 @@
 name: Publish to NuGet
 
-# Pushing a tag such as v1.1.0 tests, packs and publishes that version, then creates its GitHub release.
-# A manual run does the same from main when "Publish to nuget.org" is ticked. Otherwise it is a rehearsal: it stops
-# after packing, leaves the package as a downloadable artifact, and shows the last two jobs as skipped.
+# Actions > Publish to NuGet > Run workflow tests, packs and publishes the next version, then creates its tag and
+# GitHub release. The version is the last vX.Y.Z tag with the chosen part raised, unless one is typed in.
+# Pushing a tag such as v1.2.0 publishes that version instead. Nothing is committed: the tag is the record.
 # One-time setup is described in CONTRIBUTING.md.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish to nuget.org (leave unticked to rehearse)
+      bump:
+        description: "Automatic version: the part of the last release's number to raise. Ignored when a version is typed below."
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Exact version to release instead, X.Y.Z (optional). Blank = automatic."
+        required: false
+        default: ""
+      dry_run:
+        description: "Dry run: build, test and pack only; publish nothing, tag nothing."
         type: boolean
         default: false
 
@@ -47,32 +56,77 @@ jobs:
             9.0.x
             10.0.x
 
-      - name: Check that this version can be published
+      - name: Work out the version
         id: version
-        env:
-          PUBLISH: ${{ inputs.publish }} # empty when a tag is pushed
+        env: # all empty when a tag is pushed
+          BUMP: ${{ inputs.bump }}
+          TYPED: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          fail() { echo "::error file=$PROJECT::$1"; exit 1; }
-          version=$(dotnet msbuild "$PROJECT" -getProperty:Version)
+          highest() { sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1; }
+          # "commit version" per release tag. An annotated tag also lists the commit it points to, as v1.2.0^{}.
+          tags=$(git ls-remote --tags origin "v*")
+          tags=$(sed -nE 's#^([0-9a-f]+)[[:space:]]+refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)(\^\{\})?$#\1 \2#p' <<< "$tags")
+          last=$(cut -d ' ' -f 2 <<< "$tags" | highest)
+          typed=${TYPED//[[:space:]]/}
+          automatic=false
 
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-              fail "Tag $GITHUB_REF_NAME does not match <Version>$version</Version>. Update the project file, then tag again."
-            fi
-          elif [[ "$PUBLISH" == "true" ]]; then
-            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-              fail "A manual run publishes from main only, not from $GITHUB_REF_NAME."
-            fi
-            # For an annotated tag the last line (^{}) is the commit it points to.
-            tags=$(git ls-remote origin "refs/tags/v$version" "refs/tags/v$version^{}")
-            tagged=$(tail -n 1 <<< "$tags" | cut -f 1)
-            if [[ -n "$tagged" && "$tagged" != "$GITHUB_SHA" ]]; then
-              fail "v$version is already released from another commit. Raise <Version> in the project file, then publish."
-            fi
+            version=${GITHUB_REF_NAME#v}
+            how="from the pushed tag"
+          elif [[ -n "$typed" ]]; then
+            version=${typed#v}
+            how="typed into the run"
           else
-            echo "::notice title=Rehearsal::v$version is packed but not published. Tick 'Publish to nuget.org' or push the tag v$version to publish it."
+            automatic=true
+            IFS=. read -r major minor patch <<< "${last:-0.0.0}"
+            case "$BUMP" in
+              major) next="$((major + 1)).0.0" ;;
+              minor) next="$major.$((minor + 1)).0" ;;
+              *) next="$major.$minor.$((patch + 1))" ;;
+            esac
+            how="${BUMP:-patch} after ${last:-nothing}"
+            # A higher <Version> in the project file was chosen on purpose, so it wins.
+            project=$(dotnet msbuild "$PROJECT" -getProperty:Version)
+            version=$(printf '%s\n' "$next" "$project" | highest)
+            if [[ "$version" != "$next" ]]; then how="from the project file, which is past $next"; fi
           fi
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::'$version' ($how) is not a version like 1.2.0."
+            exit 1
+          fi
+
+          released_as=$(awk -v sha="$GITHUB_SHA" '$1 == sha { print $2 }' <<< "$tags" | highest)
+          tagged_at=$(awk -v version="$version" '$2 == version { print $1 }' <<< "$tags" | tail -n 1)
+          on_nuget=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/ark.net.util/$version/ark.net.util.nuspec")
+          problem=""
+          if [[ "$GITHUB_EVENT_NAME" != "push" && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            problem="A manual run releases from main only, not from $GITHUB_REF_NAME."
+          elif [[ "$automatic" == "true" && -n "$released_as" ]]; then
+            problem="This commit is already released as v$released_as, so there is nothing new to release."
+          elif [[ -n "$tagged_at" && "$tagged_at" != "$GITHUB_SHA" ]]; then
+            problem="v$version is already released from another commit."
+          elif [[ "$on_nuget" == "200" ]]; then
+            problem="nuget.org already has $version. To finish a half-done release, use 'Re-run failed jobs' on its run. Otherwise type a higher version."
+          elif [[ "$on_nuget" != "404" ]]; then
+            problem="nuget.org answered HTTP $on_nuget, so it is not known whether $version is taken. Run this again."
+          fi
+          if [[ -n "$problem" && "$DRY_RUN" != "true" ]]; then echo "::error::$problem"; exit 1; fi
+          if [[ -n "$problem" ]]; then echo "::warning::$problem"; fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "### $version, $how" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$DRY_RUN" == "true" ]]; then echo "Dry run: nothing is published or tagged." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Write the version into the project file
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if grep -qE '^[[:space:]]*Next release' "$PROJECT"; then
+            echo "Once this is released, change \"Next release\" to \"$VERSION\" in $PROJECT. Otherwise the same notes go out again with the next version." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          sed -i -E "s#<Version>[^<]*</Version>#<Version>$VERSION</Version>#; s#^([[:space:]]*)Next release#\1$VERSION#" "$PROJECT"
+          [[ "$(dotnet msbuild "$PROJECT" -getProperty:Version)" == "$VERSION" ]]
 
       - name: Test
         run: dotnet test "$SOLUTION" --configuration Release
@@ -81,8 +135,13 @@ jobs:
       - name: Pack
         run: dotnet pack "$PROJECT" --configuration Release --output artifacts -p:GeneratePackageOnBuild=false
 
+      # Only the entry headed with this version. It stays empty when nobody wrote one.
       - name: Take the release notes from the project file
-        run: dotnet msbuild "$PROJECT" -getProperty:PackageReleaseNotes | sed 's/^[[:space:]]*//' > artifacts/release-notes.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dotnet msbuild "$PROJECT" -getProperty:PackageReleaseNotes | sed 's/^[[:space:]]*//' |
+            awk -v version="$VERSION" '/^[0-9]+\.[0-9]+\.[0-9]+/ { heading = $1; sub(/:$/, "", heading); on = (heading == version) } on' > artifacts/release-notes.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -93,7 +152,7 @@ jobs:
   publish:
     name: Push to nuget.org
     needs: pack
-    if: github.event_name == 'push' || inputs.publish
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -134,12 +193,13 @@ jobs:
 
       # If the release was drafted by hand, keep its text and only attach the packages.
       # After a manual run the tag does not exist yet: --target creates it. That does not start this workflow again.
+      # GitHub adds the merged pull requests and a link to the full list of changes below the notes.
       - name: Create or complete the release
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" artifacts/*.*nupkg --clobber
           else
-            gh release create "$TAG" artifacts/*.*nupkg --target "$GITHUB_SHA" --title "$TAG" --notes-file artifacts/release-notes.md
+            gh release create "$TAG" artifacts/*.*nupkg --target "$GITHUB_SHA" --title "$TAG" --notes-file artifacts/release-notes.md --generate-notes
           fi
         env:
           TAG: v${{ needs.pack.outputs.version }}
