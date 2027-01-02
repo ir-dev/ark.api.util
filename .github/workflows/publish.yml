@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
-      name: nuget
+      name: release
       url: https://www.nuget.org/packages/ark.net.util/${{ needs.pack.outputs.version }}
     permissions:
       id-token: write # exchanged for a one-hour NuGet key, so no API key is stored

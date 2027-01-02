@@ -58,9 +58,11 @@ no API key to store or renew.
    | Repository owner | `ir-dev` |
    | Repository | `ark.api.util` |
    | Workflow file | `publish.yml` |
-   | Environment | `nuget` |
+   | Environment | `release` |
+   | Scope | Push, new versions of existing packages only |
+   | Package or glob pattern | `ark.net.util` |
 
 2. In the GitHub repository, add an Actions secret named `NUGET_USER` with the nuget.org profile name that owns the
    policy (not the email address).
-3. In **Settings > Environments**, create an environment named `nuget`. To control who can publish, limit it to the
+3. In **Settings > Environments**, create an environment named `release`. To control who can publish, limit it to the
    branch `main` and tags matching `v*`, or add yourself as a required reviewer.
